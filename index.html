@@ -78,12 +78,28 @@ a{color:var(--deep)}
 .wn{line-height:1.2;padding:3px 0}.wn i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
 .wc{display:block;height:26px;border:0;border-radius:3px;background:var(--panel);padding:0;font:500 10.5px Inter,sans-serif;letter-spacing:-.02em}
 button.wc{cursor:pointer}.wc.g{background:#1f7a3d;color:#fff}.wc.s{background:#cfe6d6;color:#15181c}
+.find{position:relative;flex:0 1 280px}
+.find input{width:100%;height:36px;padding:0 12px;border:1px solid #aab0b7;border-radius:999px;font:16px Inter,sans-serif;color:var(--ink);background:#fff}
+#qr{position:absolute;z-index:2000;top:40px;left:0;width:max(100%,320px);max-width:calc(100vw - 36px);max-height:60vh;overflow-y:auto;background:#fff;border:1px solid var(--rule);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.18);font-size:14px}
+#qr div{padding:8px 12px;cursor:pointer;border-top:1px solid var(--rule)}#qr div:first-child{border-top:0}
+#qr div.in{padding-left:26px}#qr div:hover,#qr [aria-selected=true]{background:var(--panel)}
+#qr [aria-selected=true]{box-shadow:inset 3px 0 0 var(--ink)}
+#qr span{display:block;font-size:12px;color:var(--mute)}#qr i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}#qr p{margin:0;padding:10px 12px}
+@media(max-width:860px){.find{flex:1 1 100%}}
+.sel{width:100%;min-height:38px;padding:0 10px;border:1px solid #aab0b7;border-radius:6px;font:15px Inter,sans-serif;color:var(--ink);background:#fff}
+.sel:disabled{color:var(--mute);background:var(--panel)}
+.ff{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:6px}.ff input{grid-column:1/-1}
+.ck{display:flex;gap:8px;align-items:center;margin:12px 0 4px;cursor:pointer}.ck input{width:18px;height:18px;flex:none}
+.btn{font:500 13px Inter,sans-serif;min-height:32px;padding:0 12px;border:1px solid #aab0b7;border-radius:6px;background:#fff;color:var(--ink);cursor:pointer}
+.cnt{display:flex;gap:10px;align-items:center;min-height:32px}
+.wgs{max-height:420px;overflow-y:auto;margin-top:8px}.wgs .wg{margin-top:0}.wgs .wh{position:sticky;top:0;background:#fff;z-index:1;align-self:stretch;padding:2px 0}
 </style>
 </head>
 <body>
 <header>
   <a class="crumb" href="https://licka.cz/">🏠 licka.cz</a>
   <h1>Where Sicily flies, month by month</h1>
+  <div class="find"><input type="search" id="q" placeholder="Search a launch or town" aria-label="Search a launch or town" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="qr"><div id="qr" role="listbox" hidden></div></div>
   <div class="chips" id="view"><button type="button" data-v="fc">Forecast and difficulty</button><button type="button" data-v="hist">Flight history</button></div>
   <div class="figs" id="figs"></div>
 </header>
@@ -220,12 +236,39 @@ const short=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'sho
 const dayName=d=>d===days[0]?'Today':d===days[1]?'Tomorrow':new Date(d+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',timeZone:'UTC'});
 let view=location.hash==='#history'?'hist':'fc',day=sic.h>=15?days[1]:days[0],hour=13,limit=10,lv=new Set(['easy','medium','hard','none']),pick=null,wkOpen=true,live=null,state='loading';
 const marks=L.layerGroup();
+const TOWNS={'Agrigento':[37.311,13.577],'Bagheria':[38.079,13.512],'Caltagirone':[37.238,14.513],'Caltanissetta':[37.490,14.062],'Capo d\'Orlando':[38.160,14.747],'Castelbuono':[37.933,14.089],'Castellammare del Golfo':[38.026,12.881],'Catania':[37.503,15.087],'Cefalù':[38.039,14.022],'Corleone':[37.813,13.301],'Enna':[37.567,14.279],'Gela':[37.066,14.250],'Giardini Naxos':[37.836,15.273],'Letojanni':[37.881,15.306],'Licata':[37.103,13.939],'Marsala':[37.798,12.434],'Mazara del Vallo':[37.652,12.589],'Messina':[38.194,15.554],'Milazzo':[38.221,15.241],'Modica':[36.859,14.761],'Noto':[36.891,15.070],'Palermo':[38.116,13.361],'Partinico':[38.046,13.119],'Patti':[38.138,14.966],'Piazza Armerina':[37.384,14.369],'Ragusa':[36.925,14.725],'San Vito Lo Capo':[38.174,12.735],'Sciacca':[37.508,13.083],'Siracusa / Syracuse':[37.075,15.286],'Taormina':[37.853,15.288],'Termini Imerese':[37.985,13.697],'Trapani':[38.018,12.514]};
+const norm=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+
+// weather models that cover Sicily; days = how far ahead they reach
+const MODELS=[
+['best_match','Automatic mix','7 days'],
+['italia_meteo_arpae_icon_2i','ICON-2I Italy','2 km, finest for Sicily, 3 days'],
+['icon_eu','ICON-EU Germany','7 km, 5 days'],
+['ecmwf_ifs','ECMWF Europe','9 km, 7 days'],
+['meteofrance_arpege_europe','ARPEGE France','11 km, 4 days'],
+['ukmo_global_deterministic_10km','UK Met Office','10 km, 7 days'],
+['gfs_global','GFS USA','13-25 km, 7 days']];
+let model='best_match',cmp={},cmpOpen=false;const store={};
+try{const m=localStorage.getItem('sicily-model');if(MODELS.some(x=>x[0]===m))model=m}catch(e){}
+const NOF=()=>({txt:'',town:'',km:50,dirs:new Set(),wind:false});
+let flt=NOF();
+function show(t){
+  if(!lv.has(lvl(t)))return false;
+  if(flt.txt&&!norm(flt.txt).split(' ').every(w=>norm(t.name+' '+(t.area||'')).includes(w)))return false;
+  if(flt.town&&map.distance(TOWNS[flt.town],[t.lat,t.lon])>flt.km*1000)return false;
+  if(flt.dirs.size&&!t.dirs.some(d=>flt.dirs.has(d)))return false;
+  if(flt.wind){const c=run(t,day);if(!c||c[2]<GOOD)return false}
+  return true;
+}
 
 // rows for one takeoff on the chosen day: [hour, wind, gust, direction, rain]
+function readRows(h,D0,up,dn,suf=''){
+  const o=[],w=h['wind_speed_10m'+suf],g=h['wind_gusts_10m'+suf],d=h['wind_direction_10m'+suf],p=h['precipitation'+suf];if(!w||!g||!d)return o;
+  h.time.forEach((s,i)=>{const hm=s.slice(11,16);if(s.slice(0,10)===D0&&hm>=up&&hm<=dn&&w[i]!=null&&g[i]!=null&&d[i]!=null)o.push([+hm.slice(0,2),w[i],g[i],d[i],p?p[i]:0])});return o;
+}
+function light(t,D0){const x=live&&live[F.takeoffs.indexOf(t)],i=x?x.daily.time.indexOf(D0):-1;return i<0?['08:00','16:59']:[x.daily.sunrise[i].slice(11,16),x.daily.sunset[i].slice(11,16)]}
 function rows(t,D0=day){
-  if(live){const x=live[F.takeoffs.indexOf(t)],di=x.daily.time.indexOf(D0);if(di<0)return[];
-    const up=x.daily.sunrise[di].slice(11,16),dn=x.daily.sunset[di].slice(11,16),h=x.hourly,o=[];
-    h.time.forEach((s,i)=>{const hm=s.slice(11,16);if(s.slice(0,10)===D0&&hm>=up&&hm<=dn&&h.wind_speed_10m[i]!=null&&h.wind_gusts_10m[i]!=null&&h.wind_direction_10m[i]!=null)o.push([+hm.slice(0,2),h.wind_speed_10m[i],h.wind_gusts_10m[i],h.wind_direction_10m[i],h.precipitation[i]])});return o}
+  if(live)return readRows(live[F.takeoffs.indexOf(t)].hourly,D0,...light(t,D0));
   return t.fc[Math.round((Date.parse(D0)-Date.parse(F.day))/864e5)]||[];
 }
 function verdict(t,r){
@@ -243,7 +286,7 @@ function verdict(t,r){
   return g>=limit*.8?['warn','Direction fits, gusty']:['ok','Direction fits'];
 }
 // longest unbroken run of fitting hours on a day: [from, to, hours]
-function run(t,d){let b=null,c=null;rows(t,d).forEach(r=>{if(verdict(t,r)[0]==='ok'){c=c&&r[0]===c[1]?[c[0],r[0]+1]:[r[0],r[0]+1];if(!b||c[1]-c[0]>b[1]-b[0])b=c}else c=null});return b&&[b[0],b[1],b[1]-b[0]]}
+function run(t,d,rs=rows(t,d)){let b=null,c=null;rs.forEach(r=>{if(verdict(t,r)[0]==='ok'){c=c&&r[0]===c[1]?[c[0],r[0]+1]:[r[0],r[0]+1];if(!b||c[1]-c[0]>b[1]-b[0])b=c}else c=null});return b&&[b[0],b[1],b[1]-b[0]]}
 const GOOD=3; // hours in a row that make a day count as flyable
 const at=t=>rows(t).find(r=>r[0]===hour);
 const spd=x=>x.toFixed(1);
@@ -252,7 +295,7 @@ function hoursNow(){const s=new Set();F.takeoffs.forEach(t=>rows(t).forEach(r=>s
 
 function drawTakeoffs(){
   marks.clearLayers();
-  F.takeoffs.filter(t=>lv.has(lvl(t))).forEach(t=>{
+  F.takeoffs.filter(show).forEach(t=>{
     const r=at(t),v=verdict(t,r),ok=v[0]==='ok',on=t.name===pick,c=COL[lvl(t)];
     const arrow=r&&r[1]>=.3?`<g transform="rotate(${Math.round(r[3]+180)} 17 17)"><path d="M17 9v16M17 9l-5 6M17 9l5 6" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round"/></g>`:`<circle cx="17" cy="17" r="3" fill="#fff"/>`;
     const html=`<svg width="34" height="34" viewBox="0 0 34 34">${ok?`<circle cx="17" cy="17" r="18" fill="none" stroke="#15181c" stroke-width="3"/>`:''}<circle cx="17" cy="17" r="14" fill="${c}" stroke="${on?'#15181c':'#fff'}" stroke-width="${on?3:2}"/>${arrow}</svg>`;
@@ -261,47 +304,82 @@ function drawTakeoffs(){
       .on('click',()=>{pick=t.name;drawFc();$('fcard').scrollIntoView({block:'nearest'})}).addTo(marks);
   });
 }
+function cmpHtml(t){
+  const c=cmp[t.name];
+  if(!cmpOpen)return`<p><button type="button" class="btn" id="cmpb">Compare weather models</button></p>`;
+  if(!c||c==='load')return'<p>Loading the other models…</p>';
+  if(c==='fail')return'<p>The model comparison did not load. <button type="button" class="btn" id="cmpb">Try again</button></p>';
+  const L2=light(t,day);
+  return`<h3>Models at ${pad(hour)}:00, ${short(day)}</h3><table class="wt"><tr><th>Model</th><th>From</th><th>Wind</th><th>Gusts</th><th>Fits</th></tr>${MODELS.slice(1).map(([id,n])=>{const rs=readRows(c.hourly,day,...L2,'_'+id),r=rs.find(x=>x[0]===hour),w=run(t,day,rs);
+    return`<tr><td>${esc(n)}</td>${r?`<td>${compass(r[3])}</td><td>${spd(r[1])}</td><td>${spd(r[2])}</td><td class="fit ${w?(w[2]>=GOOD?'ok':'warn'):'bad'}">${t.dirs.length&&!t.closed?(w?w[0]+'–'+w[1]:'no'):'?'}</td>`:'<td colspan="4">does not reach this day</td>'}</tr>`}).join('')}</table><p class="src">"Fits" is the longest run of good hours that day. If the models agree, you can trust the forecast more.</p>`;
+}
+async function loadCmp(t){
+  cmpOpen=true;if(cmp[t.name]&&cmp[t.name]!=='fail')return;cmp[t.name]='load';drawFc();
+  try{const j=await getJson('https://api.open-meteo.com/v1/forecast?latitude='+t.lat+'&longitude='+t.lon+'&hourly='+VARS+'&models='+MODELS.slice(1).map(m=>m[0]).join(',')+'&wind_speed_unit=ms&timezone=Europe%2FRome&forecast_days=7');if(!j.hourly)throw new Error('shape');cmp[t.name]=j}catch(e){cmp[t.name]='fail'}
+  drawFc();
+}
 function fcCard(t){
   const rs=rows(t);
   const area=t.area&&D.areas.find(a=>a.name===t.area);
   return`<h2>${esc(t.name)}</h2><p><span class="lv ${lvl(t)}">${LV[lvl(t)]}</span> ${t.alt} m · launch faces ${t.dirs.length?esc(t.dirs.join(', ')):'unknown'}${t.land?` · landing ${esc(t.land)}`:''}</p>
   <p>${esc(t.note)}</p>
   ${rs.length?`<table class="wt"><tr><th>Time</th><th>From</th><th>Wind</th><th>Gusts</th><th></th></tr>${rs.map(r=>{const v=verdict(t,r);return`<tr class="${r[0]===hour?'now':''}"><td>${pad(r[0])}:00</td><td>${compass(r[3])}</td><td>${spd(r[1])}</td><td>${spd(r[2])}</td><td class="fit ${v[0]}">${esc(v[1])}</td></tr>`}).join('')}</table><p class="src">m/s, Sicily time</p>`:`<p>No forecast loaded for this launch on this day.</p>`}
-  <p><a href="https://www.google.com/maps/search/?api=1&query=${t.lat},${t.lon}" target="_blank" rel="noopener">Open in Google Maps</a>${area?` · <a href="#history" data-area="${esc(area.name)}">Past flights here</a>`:''}</p>
+  ${cmpHtml(t)}
+  <p><a href="https://www.google.com/maps/search/?api=1&query=${t.lat},${t.lon}" target="_blank" rel="noopener">Google Maps</a> · <a href="https://www.windy.com/${t.lat}/${t.lon}?gust,${t.lat},${t.lon},11" target="_blank" rel="noopener">Windy</a>${area?` · <a href="#history" data-area="${esc(area.name)}">Past flights here</a>`:''}</p>
   <p class="src">Sources: ${t.src.map(([n,u])=>`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)}</a>`).join(', ')}</p>`;
 }
+function zoomTo(){if(flt.town)map.fitBounds(L.latLng(TOWNS[flt.town]).toBounds(flt.km*2000))}
 function drawFc(){
+  const as=document.querySelector('aside'),st=as.scrollTop,gs=$('wgs')?$('wgs').scrollTop:0;
   const hs=hoursNow();if(hs.length&&!hs.includes(hour))hour=hs.reduce((a,b)=>Math.abs(b-hour)<Math.abs(a-hour)?b:a);
   const rank={easy:0,medium:1,none:2,hard:3},vr={ok:0,warn:1,unk:2,bad:3};
-  const list=F.takeoffs.filter(t=>lv.has(lvl(t))).map(t=>({t,r:at(t),v:verdict(t,at(t))})).sort((a,b)=>vr[a.v[0]]-vr[b.v[0]]||rank[lvl(a.t)]-rank[lvl(b.t)]||a.t.name.localeCompare(b.t.name));
-  if(!F.takeoffs.some(t=>t.name===pick&&lv.has(lvl(t))))pick=list[0]?list[0].t.name:null;
+  const list=F.takeoffs.filter(show).map(t=>({t,r:at(t),v:verdict(t,at(t))})).sort((a,b)=>vr[a.v[0]]-vr[b.v[0]]||rank[lvl(a.t)]-rank[lvl(b.t)]||a.t.name.localeCompare(b.t.name));
+  if(!list.some(x=>x.t.name===pick))pick=list[0]?list[0].t.name:null;
   const cur=F.takeoffs.find(t=>t.name===pick);
-  const src=live?'Live forecast from <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0), wind at 10 m.':state==='loading'?'Loading the live forecast. Until then: the saved one from 26 Dec 2026.':hs.length?'The live forecast did not load. This is a saved one from 26 Dec 2026, 13:00 (NOAA GFS, about 25 km grid). Reload to try again.':'The live forecast did not load, so there is no wind data for this day. Reload to try again.';
-  const wk=F.takeoffs.filter(t=>lv.has(lvl(t))).map(t=>({t,c:days.map(d=>run(t,d))})),n=days.map((d,i)=>wk.filter(w=>(lvl(w.t)==='easy'||lvl(w.t)==='medium')&&w.c[i]&&w.c[i][2]>=GOOD).length),mx=Math.max(1,...n);
+  const wk=F.takeoffs.filter(show).map(t=>({t,c:days.map(d=>run(t,d))})),n=days.map((d,i)=>wk.filter(w=>(lvl(w.t)==='easy'||lvl(w.t)==='medium')&&w.c[i]&&w.c[i][2]>=GOOD).length),mx=Math.max(1,...n),has=days.map(d=>rows(F.takeoffs[0],d).length>0);
+  const src=live?'Live: '+esc(MODELS.find(m=>m[0]===model)[1])+', from <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0), wind at 10 m above ground.'+(has.includes(false)?' This model does not reach the days marked –.':''):state==='loading'?'Loading the live forecast. Until then: the saved one from 26 Dec 2026.':hs.length?'The live forecast did not load. This is a saved one from 26 Dec 2026, 13:00 (NOAA GFS, about 25 km grid). Reload to try again.':'The live forecast did not load, so there is no wind data for this day. Reload to try again.';
   const wl=wk.map(w=>({...w,s:w.c.filter(c=>c&&c[2]>=GOOD).length,h:w.c.reduce((a,c)=>a+(c?c[2]:0),0)})).filter(w=>w.s).sort((a,b)=>rank[lvl(a.t)]-rank[lvl(b.t)]||b.s-a.s||b.h-a.h);
   const cell=(w,i)=>{const c=w.c[i];return c?`<button type="button" class="wc ${c[2]>=GOOD?'g':'s'}" data-n="${esc(w.t.name)}" data-d="${days[i]}" data-h="${c[0]+Math.floor((c[2]-1)/2)}" title="${esc(w.t.name)}, ${dayName(days[i])}: ${pad(c[0])}:00 to ${pad(c[1])}:00">${c[0]}–${c[1]}</button>`:'<span class="wc"></span>'};
-  $('fc').innerHTML=`<h3>The week: rated launches where the wind fits for ${GOOD}+ hours in a row</h3><div class="wdays" id="fday"></div><h3>Time in Sicily</h3><div class="chips" id="fhour"></div>
+  $('fc').innerHTML=`<h3>The week: easy and medium launches where the wind fits for ${GOOD}+ hours in a row</h3><div class="wdays" id="fday"></div><h3>Time in Sicily</h3><div class="chips" id="fhour"></div>
+  <h3>Weather model</h3><select id="fmod" class="sel">${MODELS.map(([v,n,d])=>`<option value="${v}"${v===model?' selected':''}>${n} (${d})</option>`).join('')}</select>
   <h3>Too strong from gusts of</h3><div class="range"><input type="range" id="flim" min="5" max="12" step="1" value="${limit}" aria-label="Gust limit"><span id="flimv">${limit} m/s</span></div>
   <h3>Difficulty</h3><div class="chips" id="flv"></div>
+  <h3>Filter launches</h3>
+  <div class="ff"><input type="search" class="sel" id="ftxt" placeholder="Name, such as Monte" aria-label="Launch name contains" value="${esc(flt.txt)}">
+  <select class="sel" id="ftown" aria-label="Near town"><option value="">Anywhere in Sicily</option>${Object.keys(TOWNS).map(n=>`<option${n===flt.town?' selected':''} value="${esc(n)}">Near ${esc(n)}</option>`).join('')}</select>
+  <select class="sel" id="fkm" aria-label="Distance"${flt.town?'':' disabled'}>${[20,30,50,80,120].map(k=>`<option value="${k}"${k===flt.km?' selected':''}>within ${k} km</option>`).join('')}</select></div>
+  <h3>Launch faces</h3><div class="chips" id="fdir"></div>
+  <label class="ck"><input type="checkbox" id="fwind"${flt.wind?' checked':''}> Only where the wind fits for ${GOOD}+ hours on ${short(day)}</label>
+  <p class="cnt"><b>${list.length} of ${F.takeoffs.length} launches</b>${list.length<F.takeoffs.length?' <button type="button" class="btn" id="fclr">Clear filters</button>':''}</p>
   <p class="src">${src}</p>
-  <details id="wk"${wkOpen?' open':''}><summary>Week by launch (${wl.length})</summary><div class="wg"><span></span>${days.map(d=>`<span class="wh">${short(d)}</span>`).join('')}${wl.map(w=>`<span class="wn"><i style="background:${COL[lvl(w.t)]}" title="${LV[lvl(w.t)]}"></i>${esc(w.t.name)}</span>${days.map((d,i)=>cell(w,i)).join('')}`).join('')}</div><p class="src">Hours are Sicily time. Dark cells are ${GOOD} hours or more, light ones are shorter. Click a cell to see it on the map.</p></details>
+  <details id="wk"${wkOpen?' open':''}><summary>Week by launch (${wl.length})</summary><div class="wgs" id="wgs"><div class="wg"><span class="wh"></span>${days.map(d=>`<span class="wh">${short(d)}</span>`).join('')}${wl.map(w=>`<span class="wn"><i style="background:${COL[lvl(w.t)]}" title="${LV[lvl(w.t)]}"></i>${esc(w.t.name)}</span>${days.map((d,i)=>cell(w,i)).join('')}`).join('')}</div></div><p class="src">Hours are Sicily time. Dark cells are ${GOOD} hours or more, light ones are shorter. Click a cell to see it on the map.</p></details>
   <p class="src">Colour is the difficulty. The arrow shows where the wind blows to. A black ring means the wind direction fits the launch, it is dry, and gusts are under 80% of your limit.</p>
-  <div class="card" id="fcard">${cur?fcCard(cur):'<p>Pick at least one difficulty.</p>'}</div>
+  <div class="card" id="fcard">${cur?fcCard(cur):'<p>No launch matches your filters.</p>'}</div>
   <h3 style="margin-top:20px">Launches at ${pad(hour)}:00, best wind first</h3>
   <div class="tl" id="flist">${list.map(({t,r,v})=>`<button type="button" data-n="${esc(t.name)}" aria-current="${t.name===pick}"><b>${esc(t.name)}</b><span class="lv ${lvl(t)}">${LV[lvl(t)]}</span><span class="fit ${v[0]}">${esc(v[1])}</span><span>${say(r)}</span></button>`).join('')}</div>
   <details class="more"><summary>Also mentioned online, exact launch not found (${F.places.length})</summary><ul>${F.places.map(([a,b,u])=>`<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(a)}</a>${b?' · '+esc(b):''}</li>`).join('')}</ul></details>
   <p class="warnbox">This compares a weather model with published launch directions. It does not know about lee, sea breeze, thermals or the state of the launch, and days further ahead are less certain. Ratings come from pilot sites, can be old, and "easy" assumes good conditions. Check the wind on site and ask a local pilot.</p>`;
   const chips=(id,items,on,click)=>{const el=$(id);el.innerHTML=items.map(([v,l])=>`<button type="button" data-v="${v}" aria-pressed="${on(v)}">${l}</button>`).join('');el.onclick=e=>{const b=e.target.closest('button');if(b){click(b.dataset.v);drawFc()}}};
-  $('fday').innerHTML=days.map((d,i)=>`<button type="button" data-v="${d}" aria-pressed="${d===day}"><span>${i?short(d):'Today'}</span><b>${n[i]}</b><i style="height:${Math.round(n[i]/mx*26)+2}px"></i></button>`).join('');
+  $('fday').innerHTML=days.map((d,i)=>`<button type="button" data-v="${d}" aria-pressed="${d===day}"><span>${i?short(d):'Today'}</span><b>${has[i]?n[i]:'–'}</b><i style="height:${Math.round(n[i]/mx*26)+2}px"></i></button>`).join('');
   $('fday').onclick=e=>{const b=e.target.closest('button');if(b){day=b.dataset.v;drawFc()}};
   $('wk').ontoggle=()=>{wkOpen=$('wk').open};
   $('wk').onclick=e=>{const b=e.target.closest('button');if(!b)return;day=b.dataset.d;hour=+b.dataset.h;pick=b.dataset.n;const t=F.takeoffs.find(x=>x.name===pick);map.panTo([t.lat,t.lon]);drawFc();$('fcard').scrollIntoView({block:'nearest'})};
   chips('fhour',hs.map(h=>[h,pad(h)]),h=>h===hour,h=>{hour=+h});
   chips('flv',Object.entries(LV),k=>lv.has(k),k=>{lv.has(k)?lv.delete(k):lv.add(k)});
+  chips('fdir',Object.keys(DEG).map(k=>[k,k]),k=>flt.dirs.has(k),k=>{flt.dirs.has(k)?flt.dirs.delete(k):flt.dirs.add(k)});
+  $('ftxt').oninput=e=>{flt.txt=e.target.value;const p=e.target.selectionStart;drawFc();$('ftxt').focus({preventScroll:true});try{$('ftxt').setSelectionRange(p,p)}catch(x){}};
+  $('ftown').onchange=e=>{flt.town=e.target.value;drawFc();zoomTo()};
+  $('fkm').onchange=e=>{flt.km=+e.target.value;drawFc();zoomTo()};
+  $('fwind').onchange=e=>{flt.wind=e.target.checked;drawFc();$('fwind').focus({preventScroll:true})};
+  if($('fclr'))$('fclr').onclick=()=>{flt=NOF();lv=new Set(Object.keys(LV));drawFc()};
+  $('fmod').onchange=e=>setModel(e.target.value);
+  if($('cmpb'))$('cmpb').onclick=()=>loadCmp(cur);
+  if(cmpOpen&&cur&&!cmp[cur.name])loadCmp(cur);
   $('flim').oninput=e=>{$('flimv').textContent=e.target.value+' m/s'};
   $('flim').onchange=e=>{limit=+e.target.value;drawFc();$('flim').focus()};
   $('flist').onclick=e=>{const b=e.target.closest('button');if(!b)return;pick=b.dataset.n;const t=F.takeoffs.find(x=>x.name===pick);map.panTo([t.lat,t.lon]);drawFc();$('fcard').scrollIntoView({block:'nearest'})};
   const pa=$('fcard').querySelector('[data-area]');if(pa)pa.onclick=e=>{e.preventDefault();sel=pa.dataset.area;setView('hist');render()};
+  as.scrollTop=st;if($('wgs'))$('wgs').scrollTop=gs;
   if(view==='fc')drawTakeoffs();
 }
 function setView(v){
@@ -311,16 +389,61 @@ function setView(v){
   if(v==='fc'){map.removeLayer(dots);marks.addTo(map);drawTakeoffs()}else{map.removeLayer(marks);dots.addTo(map)}
 }
 $('view').onclick=e=>{const b=e.target.closest('button');if(b)setView(b.dataset.v)};
-async function loadLive(){
-  const KEY='sicily-fc-2',good=j=>Array.isArray(j)&&j.length===F.takeoffs.length&&j.every(x=>x.hourly&&x.daily);
-  try{const c=JSON.parse(localStorage.getItem(KEY));if(c&&Date.now()-c.t<36e5&&c.day===sic.day&&good(c.j)){live=c.j;return}}catch(e){}
-  const u='https://api.open-meteo.com/v1/forecast?latitude='+F.takeoffs.map(t=>t.lat).join(',')+'&longitude='+F.takeoffs.map(t=>t.lon).join(',')+'&hourly=wind_speed_10m,wind_gusts_10m,wind_direction_10m,precipitation&daily=sunrise,sunset&wind_speed_unit=ms&timezone=Europe%2FRome&forecast_days=7';
-  const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),15000);
-  try{const r=await fetch(u,{signal:ac.signal});if(!r.ok)throw new Error(r.status);const j=await r.json();if(!good(j))throw new Error('shape');live=j;try{localStorage.setItem(KEY,JSON.stringify({t:Date.now(),day:sic.day,j}))}catch(e){}}
-  finally{clearTimeout(tm)}
+const VARS='wind_speed_10m,wind_gusts_10m,wind_direction_10m,precipitation';
+async function getJson(u){const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),20000);try{const r=await fetch(u,{signal:ac.signal});if(!r.ok)throw new Error(r.status);return await r.json()}finally{clearTimeout(tm)}}
+async function loadLive(m){
+  if(store[m])return store[m];
+  const KEY='sicily-fc-3-'+m,good=j=>Array.isArray(j)&&j.length===F.takeoffs.length&&j.every(x=>x.hourly&&x.hourly.wind_speed_10m&&x.daily);
+  try{const c=JSON.parse(localStorage.getItem(KEY));if(c&&Date.now()-c.t<36e5&&c.day===sic.day&&good(c.j))return store[m]=c.j}catch(e){}
+  const j=await getJson('https://api.open-meteo.com/v1/forecast?latitude='+F.takeoffs.map(t=>t.lat).join(',')+'&longitude='+F.takeoffs.map(t=>t.lon).join(',')+'&hourly='+VARS+'&daily=sunrise,sunset&models='+m+'&wind_speed_unit=ms&timezone=Europe%2FRome&forecast_days=7');
+  if(!good(j))throw new Error('shape');
+  try{localStorage.setItem(KEY,JSON.stringify({t:Date.now(),day:sic.day,j}))}catch(e){}
+  return store[m]=j;
+}
+function setModel(m){
+  model=m;live=null;state='loading';try{localStorage.setItem('sicily-model',m)}catch(e){}
+  drawFc();
+  loadLive(m).then(j=>{if(model===m){live=j;state='live';drawFc()}},()=>{if(model===m){state='failed';drawFc()}});
 }
 drawFc();setView(view);
-loadLive().then(()=>{state='live'},()=>{state='failed'}).then(drawFc);
+
+// search: launches by name, towns by nearest launches; accents and case do not matter
+const q=$('q'),qr=$('qr');let opts=[],act=0;
+function results(txt){
+  const w=norm(txt).split(' ').filter(Boolean);if(!w.length)return[];
+  const score=s=>{const n=' '+norm(s);return w.every(x=>n.includes(x))?(n.startsWith(' '+w[0])?0:n.includes(' '+w[0])?1:2):9};
+  const by=(l,f)=>l.map(x=>[score(f(x)),x]).filter(x=>x[0]<9).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
+  const o=by(F.takeoffs,t=>t.name+' '+(t.area||'')).slice(0,8).map(t=>({t}));
+  by(Object.keys(TOWNS),n=>n).slice(0,2).forEach(n=>{
+    const c=TOWNS[n];o.push({town:n,c});
+    F.takeoffs.map(t=>[map.distance(c,[t.lat,t.lon])/1000,t]).sort((a,b)=>a[0]-b[0]).slice(0,6).forEach(([km,t])=>o.push({t,km}));
+  });
+  by(F.places,p=>p[0]).slice(0,4).forEach(p=>o.push({p}));
+  return o;
+}
+function drawQ(){
+  opts=results(q.value);act=Math.min(act,Math.max(0,opts.length-1));
+  const open=!!norm(q.value)&&document.activeElement===q;qr.hidden=!open;q.setAttribute('aria-expanded',open);if(!open)return;
+  qr.innerHTML=opts.map((o,i)=>{const on=`id="qo${i}" role="option" data-i="${i}" aria-selected="${i===act}"`;
+    if(o.town)return`<div ${on}><b>Near ${esc(o.town)}</b><span>filter launches near here</span></div>`;
+    if(o.p)return`<div ${on}>${esc(o.p[0])}<span>exact launch not found, open source</span></div>`;
+    const v=verdict(o.t,at(o.t));return`<div ${on} class="${o.km!=null?'in':''}"><i style="background:${COL[lvl(o.t)]}"></i>${esc(o.t.name)}<span>${o.km!=null?Math.round(o.km)+' km · ':''}${LV[lvl(o.t)]} · ${esc(v[1])}</span></div>`}).join('')||'<p>Nothing found.</p>';
+  opts.length?q.setAttribute('aria-activedescendant','qo'+act):q.removeAttribute('aria-activedescendant');
+  const el=$('qo'+act);if(el)el.scrollIntoView({block:'nearest'});
+}
+function choose(o){
+  if(!o)return;
+  if(o.p){window.open(o.p[2],'_blank','noopener');return}
+  if(view!=='fc')setView('fc');
+  if(o.town){flt=NOF();flt.town=o.town;drawFc();zoomTo()}
+  else{pick=o.t.name;lv.add(lvl(o.t));if(!show(o.t))flt=NOF();drawFc();map.setView([o.t.lat,o.t.lon],Math.max(map.getZoom(),12));$('fcard').scrollIntoView({block:'nearest'})}
+  q.value='';q.blur();drawQ();
+}
+q.oninput=()=>{act=0;drawQ()};q.onfocus=drawQ;q.onblur=()=>{qr.hidden=true;q.setAttribute('aria-expanded',false)};
+q.onkeydown=e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(opts.length){act=(act+(e.key==='ArrowDown'?1:-1)+opts.length)%opts.length;drawQ()}}else if(e.key==='Enter'){e.preventDefault();choose(opts[act])}else if(e.key==='Escape'){q.value='';drawQ()}};
+qr.onmousedown=e=>e.preventDefault(); // keep focus until the click is handled
+qr.onclick=e=>{const d=e.target.closest('[data-i]');if(d)choose(opts[+d.dataset.i])};
+setModel(model);
 
 }
 </script>
