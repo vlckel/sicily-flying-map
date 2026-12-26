@@ -87,8 +87,6 @@ button.wc{cursor:pointer}.wc.g{background:#1f7a3d;color:#fff}.wc.s{background:#c
 #qr span{display:block;font-size:12px;color:var(--mute)}#qr i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}#qr p{margin:0;padding:10px 12px}
 @media(max-width:860px){.find{flex:1 1 100%}}
 .sel{width:100%;min-height:38px;padding:0 10px;border:1px solid #aab0b7;border-radius:6px;font:15px Inter,sans-serif;color:var(--ink);background:#fff}
-.sel:disabled{color:var(--mute);background:var(--panel)}
-.ff{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:6px}.ff input{grid-column:1/-1}
 .ck{display:flex;gap:8px;align-items:center;margin:12px 0 4px;cursor:pointer}.ck input{width:18px;height:18px;flex:none}
 .btn{font:500 13px Inter,sans-serif;min-height:32px;padding:0 12px;border:1px solid #aab0b7;border-radius:6px;background:#fff;color:var(--ink);cursor:pointer}
 .cnt{display:flex;gap:10px;align-items:center;min-height:32px}
@@ -250,13 +248,11 @@ const MODELS=[
 ['gfs_global','GFS USA','13-25 km, 7 days']];
 let model='best_match',cmp={},cmpOpen=false;const store={};
 try{const m=localStorage.getItem('sicily-model');if(MODELS.some(x=>x[0]===m))model=m}catch(e){}
-const NOF=()=>({txt:'',town:'',km:50,dirs:new Set(),wind:false});
+const NOF=()=>({town:'',km:50,wind:false});
 let flt=NOF();
 function show(t){
   if(!lv.has(lvl(t)))return false;
-  if(flt.txt&&!norm(flt.txt).split(' ').every(w=>norm(t.name+' '+(t.area||'')).includes(w)))return false;
   if(flt.town&&map.distance(TOWNS[flt.town],[t.lat,t.lon])>flt.km*1000)return false;
-  if(flt.dirs.size&&!t.dirs.some(d=>flt.dirs.has(d)))return false;
   if(flt.wind){const c=run(t,day);if(!c||c[2]<GOOD)return false}
   return true;
 }
@@ -344,13 +340,8 @@ function drawFc(){
   <h3>Weather model</h3><select id="fmod" class="sel">${MODELS.map(([v,n,d])=>`<option value="${v}"${v===model?' selected':''}>${n} (${d})</option>`).join('')}</select>
   <h3>Too strong from gusts of</h3><div class="range"><input type="range" id="flim" min="5" max="12" step="1" value="${limit}" aria-label="Gust limit"><span id="flimv">${limit} m/s</span></div>
   <h3>Difficulty</h3><div class="chips" id="flv"></div>
-  <h3>Filter launches</h3>
-  <div class="ff"><input type="search" class="sel" id="ftxt" placeholder="Name, such as Monte" aria-label="Launch name contains" value="${esc(flt.txt)}">
-  <select class="sel" id="ftown" aria-label="Near town"><option value="">Anywhere in Sicily</option>${Object.keys(TOWNS).map(n=>`<option${n===flt.town?' selected':''} value="${esc(n)}">Near ${esc(n)}</option>`).join('')}</select>
-  <select class="sel" id="fkm" aria-label="Distance"${flt.town?'':' disabled'}>${[20,30,50,80,120].map(k=>`<option value="${k}"${k===flt.km?' selected':''}>within ${k} km</option>`).join('')}</select></div>
-  <h3>Launch faces</h3><div class="chips" id="fdir"></div>
   <label class="ck"><input type="checkbox" id="fwind"${flt.wind?' checked':''}> Only where the wind fits for ${GOOD}+ hours on ${short(day)}</label>
-  <p class="cnt"><b>${list.length} of ${F.takeoffs.length} launches</b>${list.length<F.takeoffs.length?' <button type="button" class="btn" id="fclr">Clear filters</button>':''}</p>
+  <p class="cnt"><b>${list.length} of ${F.takeoffs.length} launches${flt.town?` within ${flt.km} km of ${esc(flt.town)}`:''}</b>${list.length<F.takeoffs.length?' <button type="button" class="btn" id="fclr">Clear filters</button>':''}</p>
   <p class="src">${src}</p>
   <details id="wk"${wkOpen?' open':''}><summary>Week by launch (${wl.length})</summary><div class="wgs" id="wgs"><div class="wg"><span class="wh"></span>${days.map(d=>`<span class="wh">${short(d)}</span>`).join('')}${wl.map(w=>`<span class="wn"><i style="background:${COL[lvl(w.t)]}" title="${LV[lvl(w.t)]}"></i>${esc(w.t.name)}</span>${days.map((d,i)=>cell(w,i)).join('')}`).join('')}</div></div><p class="src">Hours are Sicily time. Dark cells are ${GOOD} hours or more, light ones are shorter. Click a cell to see it on the map.</p></details>
   <p class="src">Colour is the difficulty. The arrow shows where the wind blows to. A black ring means the wind direction fits the launch, it is dry, and gusts are under 80% of your limit.</p>
@@ -366,10 +357,6 @@ function drawFc(){
   $('wk').onclick=e=>{const b=e.target.closest('button');if(!b)return;day=b.dataset.d;hour=+b.dataset.h;pick=b.dataset.n;const t=F.takeoffs.find(x=>x.name===pick);map.panTo([t.lat,t.lon]);drawFc();$('fcard').scrollIntoView({block:'nearest'})};
   chips('fhour',hs.map(h=>[h,pad(h)]),h=>h===hour,h=>{hour=+h});
   chips('flv',Object.entries(LV),k=>lv.has(k),k=>{lv.has(k)?lv.delete(k):lv.add(k)});
-  chips('fdir',Object.keys(DEG).map(k=>[k,k]),k=>flt.dirs.has(k),k=>{flt.dirs.has(k)?flt.dirs.delete(k):flt.dirs.add(k)});
-  $('ftxt').oninput=e=>{flt.txt=e.target.value;const p=e.target.selectionStart;drawFc();$('ftxt').focus({preventScroll:true});try{$('ftxt').setSelectionRange(p,p)}catch(x){}};
-  $('ftown').onchange=e=>{flt.town=e.target.value;drawFc();zoomTo()};
-  $('fkm').onchange=e=>{flt.km=+e.target.value;drawFc();zoomTo()};
   $('fwind').onchange=e=>{flt.wind=e.target.checked;drawFc();$('fwind').focus({preventScroll:true})};
   if($('fclr'))$('fclr').onclick=()=>{flt=NOF();lv=new Set(Object.keys(LV));drawFc()};
   $('fmod').onchange=e=>setModel(e.target.value);
